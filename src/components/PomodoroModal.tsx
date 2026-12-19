@@ -1,20 +1,31 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   Coffee,
+  Eye,
   Image as ImageIcon,
   PictureInPicture2,
   Play,
+  Plus,
   RotateCcw,
+  Square,
   Timer,
   Trash2,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import type { PomodoroNode, PomodoroSession } from '../types';
+import type { FocusRule, PomodoroNode, PomodoroSession } from '../types';
 import { useResolvedImage } from '../utils/blobStore';
+import {
+  clearRecentTrackedApps,
+  extractStableKeyword,
+  isFocusMatched,
+  shouldDefaultToKeywordRule,
+  useFocusTrackerState,
+} from '../utils/focusTracker';
 import {
   POMODORO_SOUND_OPTIONS,
   getPomodoroSoundSettings,
@@ -30,6 +41,7 @@ import {
   formatTrackerDateTime,
   toLocalDateKey,
 } from '../utils/relativeTime';
+import { DayBreakdownList } from './DayBreakdownList';
 
 interface PomodoroModalProps {
   pomodoro: PomodoroNode;
@@ -47,6 +59,10 @@ interface PomodoroModalProps {
         | 'breakMinutes'
         | 'totalFocusMs'
         | 'history'
+        | 'trackActiveApps'
+        | 'trackedApps'
+        | 'trackedRules'
+        | 'dailyBreakdown'
       >
     >
   ) => void;
@@ -76,9 +92,102 @@ export const PomodoroModal: React.FC<PomodoroModalProps> = ({
     () => getPomodoroSoundSettings()
   );
   const [historyTab, setHistoryTab] = useState<'days' | 'sessions'>('days');
-  const [expandedDay, setExpandedDay] = useState<string | null>(null);
+  const [expandedDay, setExpandedDay] = useState<string | null>(() =>
+    toLocalDateKey(Date.now())
+  );
+  const [ruleProcInput, setRuleProcInput] = useState('');
+  const [ruleKeywordInput, setRuleKeywordInput] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const resolvedCover = useResolvedImage(pomodoro.coverImage);
+  const focusTracker = useFocusTrackerState();
+
+  const trackedApps = pomodoro.trackedApps ?? [];
+  const trackedRules = pomodoro.trackedRules ?? [];
+  const trackEnabled = Boolean(pomodoro.trackActiveApps);
+
+  const toggleTrackedApp = (procName: string) => {
+    const lower = procName.toLowerCase();
+    const exists = trackedApps.some((a) => a.toLowerCase() === lower);
+    const next = exists
+      ? trackedApps.filter((a) => a.toLowerCase() !== lower)
+      : [...trackedApps, lower];
+    onUpdate(pomodoro.id, { trackedApps: next });
+  };
+
+  const handleAddRule = (e: React.FormEvent) => {
+    e.preventDefault();
+    const proc = ruleProcInput.trim().toLowerCase() || undefined;
+    const kw = ruleKeywordInput.trim() || undefined;
+    if (!proc && !kw) return;
+
+    if (proc && !kw) {
+      if (!trackedApps.some((a) => a.toLowerCase() === proc)) {
+        onUpdate(pomodoro.id, { trackedApps: [...trackedApps, proc] });
+      }
+    } else {
+      const newRule: FocusRule = {
+        id: `fr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        processName: proc,
+        keyword: kw,
+      };
+      onUpdate(pomodoro.id, { trackedRules: [...trackedRules, newRule] });
+    }
+
+    setRuleProcInput('');
+    setRuleKeywordInput('');
+  };
+
+  const handleRemoveRule = (ruleId: string) => {
+    onUpdate(pomodoro.id, {
+      trackedRules: trackedRules.filter((r) => r.id !== ruleId),
+    });
+  };
+
+  const handleSmartToggleRecent = (app: (typeof focusTracker.recent)[number]) => {
+    const useKeyword = shouldDefaultToKeywordRule(app);
+    if (!useKeyword) {
+      toggleTrackedApp(app.processName);
+      return;
+    }
+
+    const kw = extractStableKeyword(app);
+    if (!kw) {
+      toggleTrackedApp(app.processName);
+      return;
+    }
+
+    const procLower = app.processName.toLowerCase();
+    const kwLower = kw.toLowerCase();
+
+    // Check if an existing rule already covers this app+keyword
+    const matchingRule = trackedRules.find(
+      (r) =>
+        (!r.processName || r.processName.toLowerCase() === procLower) &&
+        r.keyword?.toLowerCase() === kwLower
+    );
+
+    if (matchingRule) {
+      handleRemoveRule(matchingRule.id);
+      return;
+    }
+
+    // If whole process was previously checked, replace it with this specific rule
+    const nextTrackedApps = trackedApps.filter(
+      (a) => a.toLowerCase() !== procLower
+    );
+    const newRule: FocusRule = {
+      id: `fr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      processName: procLower,
+      keyword: kw,
+    };
+    const patch: { trackedRules: FocusRule[]; trackedApps?: string[] } = {
+      trackedRules: [...trackedRules, newRule],
+    };
+    if (nextTrackedApps.length !== trackedApps.length) {
+      patch.trackedApps = nextTrackedApps;
+    }
+    onUpdate(pomodoro.id, patch);
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -133,6 +242,7 @@ export const PomodoroModal: React.FC<PomodoroModalProps> = ({
     onUpdate(pomodoro.id, {
       totalFocusMs: 0,
       history: [],
+      dailyBreakdown: {},
     });
   };
 
@@ -428,6 +538,178 @@ export const PomodoroModal: React.FC<PomodoroModalProps> = ({
           </label>
         </div>
 
+        <div className="tracker-modal-add-box pomo-sound-box">
+          <div className="pomo-sound-header">
+            <span className="pomo-sound-title">
+              <Eye size={14} />
+              <span>Трекинг активных приложений</span>
+            </span>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {focusTracker.recent.length > 0 && (
+                <button
+                  type="button"
+                  className="pomo-ctrl-btn"
+                  onClick={() => clearRecentTrackedApps()}
+                  title="Очистить историю недавних окон"
+                >
+                  <RotateCcw size={11} />
+                </button>
+              )}
+              <button
+                type="button"
+                className={`pomo-ctrl-btn ${trackEnabled ? 'is-on' : ''}`}
+                onClick={() =>
+                  onUpdate(pomodoro.id, { trackActiveApps: !trackEnabled })
+                }
+              >
+                {trackEnabled ? 'Вкл' : 'Выкл'}
+              </button>
+            </div>
+          </div>
+
+          <span className="pomo-focus-hint">
+            Учитывает активный процесс, частичное совпадение в заголовке окна
+            (например, <code>Roman Amazon</code>) или URL браузера (например,{' '}
+            <code>youtube.com</code>, <code>localhost:5173</code>).
+          </span>
+
+          {(trackedApps.length > 0 || trackedRules.length > 0) && (
+            <div className="pomo-active-rules">
+              {trackedApps.map((appName) => (
+                <span key={appName} className="kanban-tag-chip">
+                  <span>{appName}</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleTrackedApp(appName)}
+                    title="Удалить правило"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+              {trackedRules.map((rule) => (
+                <span key={rule.id} className="kanban-tag-chip pomo-rule-chip">
+                  <span>
+                    {rule.processName || '*'} · {rule.keyword}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveRule(rule.id)}
+                    title="Удалить правило"
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          <form onSubmit={handleAddRule} className="pomo-rule-builder">
+            <input
+              type="text"
+              className="text-input"
+              value={ruleProcInput}
+              onChange={(e) => setRuleProcInput(e.target.value)}
+              placeholder="Процесс (необяз., напр. telegram.exe)"
+            />
+            <input
+              type="text"
+              className="text-input"
+              value={ruleKeywordInput}
+              onChange={(e) => setRuleKeywordInput(e.target.value)}
+              placeholder="Ключевое слово / URL (напр. Roman Amazon)"
+            />
+            <button
+              type="submit"
+              className="ghost-btn"
+              disabled={!ruleProcInput.trim() && !ruleKeywordInput.trim()}
+              title="Добавить правило"
+            >
+              <Plus size={14} />
+            </button>
+          </form>
+
+          {focusTracker.recent.length === 0 ? (
+            <div className="pomo-focus-empty">
+              {typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+                ? 'Переключитесь между окнами — здесь появятся последние 15 окон.'
+                : 'Доступно в десктопном приложении Tauri.'}
+            </div>
+          ) : (
+            <div className="pomo-apps-list">
+              {focusTracker.recent.map((app, idx) => {
+                const wholeProcChecked = trackedApps.some(
+                  (a) => a.toLowerCase() === app.processName.toLowerCase()
+                );
+                const smartChecked = isFocusMatched(
+                  app,
+                  trackedApps,
+                  trackedRules
+                );
+                const isCurrent =
+                  focusTracker.current?.processName.toLowerCase() ===
+                    app.processName.toLowerCase() &&
+                  focusTracker.current?.title === app.title;
+                const smartKw = shouldDefaultToKeywordRule(app)
+                  ? extractStableKeyword(app)
+                  : '';
+                return (
+                  <div
+                    key={`${app.processName}-${app.title}-${idx}`}
+                    className={`pomo-app-row ${smartChecked ? 'checked' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="pomo-app-main-btn"
+                      onClick={() => handleSmartToggleRecent(app)}
+                      title={
+                        smartKw
+                          ? `Авто-правило: ${app.processName} · ${smartKw}`
+                          : `Отслеживать ${app.processName}`
+                      }
+                    >
+                      {smartChecked ? (
+                        <CheckSquare size={14} className="pomo-app-check on" />
+                      ) : (
+                        <Square size={14} className="pomo-app-check" />
+                      )}
+                      <div className="pomo-app-info">
+                        <span className="pomo-app-name">
+                          {app.processName}
+                          {smartKw && (
+                            <span className="pomo-app-smart-kw">{smartKw}</span>
+                          )}
+                          {isCurrent && (
+                            <span className="pomo-app-now">сейчас</span>
+                          )}
+                        </span>
+                        {app.title && (
+                          <span className="pomo-app-title">{app.title}</span>
+                        )}
+                        {app.url && (
+                          <span className="pomo-app-url">{app.url}</span>
+                        )}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`pomo-app-rule-btn ${
+                        wholeProcChecked ? 'active' : ''
+                      }`}
+                      onClick={() => toggleTrackedApp(app.processName)}
+                      title="Отслеживать весь процесс целиком"
+                    >
+                      Весь
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         <div className="tracker-history-section">
           <div className="tracker-history-header">
             <div className="pomo-history-tabs">
@@ -518,6 +800,12 @@ export const PomodoroModal: React.FC<PomodoroModalProps> = ({
 
                       {isExpanded && (
                         <div className="pomo-day-sublist">
+                          <DayBreakdownList
+                            breakdown={pomodoro.dailyBreakdown?.[group.dateKey]}
+                            totalMs={group.totalMs}
+                            accentColor={color}
+                            title="Приложения и вкладки"
+                          />
                           {group.sessions.map((s) => (
                             <div key={s.id} className="pomo-day-subrow">
                               <span>

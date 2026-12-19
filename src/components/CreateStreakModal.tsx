@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import type { StreakThresholdMode } from '../types';
 import { toDateTimeLocalValue } from '../utils/relativeTime';
 
 interface CreateStreakModalProps {
@@ -10,6 +11,8 @@ interface CreateStreakModalProps {
     accentColor: string;
     startedAt: number;
     goalDays?: number;
+    thresholdMode: StreakThresholdMode;
+    showOnHomeWhenExceeded: boolean;
   }) => void;
 }
 
@@ -28,6 +31,8 @@ export const CreateStreakModal: React.FC<CreateStreakModalProps> = ({
     toDateTimeLocalValue(Date.now())
   );
   const [goalDays, setGoalDays] = useState('');
+  const [thresholdMode, setThresholdMode] = useState<StreakThresholdMode>('goal');
+  const [showOnHomeWhenExceeded, setShowOnHomeWhenExceeded] = useState(true);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,6 +55,8 @@ export const CreateStreakModal: React.FC<CreateStreakModalProps> = ({
         parsedGoal && !Number.isNaN(parsedGoal) && parsedGoal > 0
           ? Math.round(parsedGoal)
           : undefined,
+      thresholdMode,
+      showOnHomeWhenExceeded,
     });
   };
 
@@ -92,6 +99,26 @@ export const CreateStreakModal: React.FC<CreateStreakModalProps> = ({
             </div>
           </div>
 
+          <div className="field-label">
+            <span>Режим порога</span>
+            <div className="tracker-mode-pills">
+              <button
+                type="button"
+                className={`tracker-pill-btn ${thresholdMode === 'goal' ? 'active' : ''}`}
+                onClick={() => setThresholdMode('goal')}
+              >
+                Цель (хорошо)
+              </button>
+              <button
+                type="button"
+                className={`tracker-pill-btn ${thresholdMode === 'limit' ? 'active' : ''}`}
+                onClick={() => setThresholdMode('limit')}
+              >
+                Лимит (плохо после N дн.)
+              </button>
+            </div>
+          </div>
+
           <div className="modal-two-col">
             <div className="field-label">
               <span>Начало отсчёта</span>
@@ -114,17 +141,32 @@ export const CreateStreakModal: React.FC<CreateStreakModalProps> = ({
             </div>
 
             <label className="field-label">
-              <span>Цель (дней, необяз.)</span>
+              <span>
+                {thresholdMode === 'limit'
+                  ? 'Лимит (дней)'
+                  : 'Цель (дней, необяз.)'}
+              </span>
               <input
                 type="number"
                 min={1}
                 className="text-input"
                 value={goalDays}
                 onChange={(e) => setGoalDays(e.target.value)}
-                placeholder="30"
+                placeholder={thresholdMode === 'limit' ? '4' : '30'}
               />
             </label>
           </div>
+
+          {thresholdMode === 'limit' && (
+            <label className="streak-checkbox-row">
+              <input
+                type="checkbox"
+                checked={showOnHomeWhenExceeded}
+                onChange={(e) => setShowOnHomeWhenExceeded(e.target.checked)}
+              />
+              <span>Выводить на главный экран при превышении лимита</span>
+            </label>
+          )}
 
           {startMode === 'custom' && (
             <label className="field-label">

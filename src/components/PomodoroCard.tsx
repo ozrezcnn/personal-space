@@ -103,15 +103,20 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
     ? Math.min(100, Math.round((remainingBreakMs / breakTargetMs) * 100))
     : Math.min(100, Math.round((currentElapsedMs / focusTargetMs) * 100));
 
+  const isWaitingFocus =
+    !isBreak && pomodoro.status === 'paused' && Boolean(pomodoro.waitingForFocus);
+
   const statusLabel = isBreak
     ? isRunning
       ? 'Перерыв'
       : 'Пауза (отдых)'
     : isRunning
       ? 'В работе'
-      : pomodoro.status === 'paused'
-        ? 'Пауза'
-        : 'Готов';
+      : isWaitingFocus
+        ? 'Ждёт фокус'
+        : pomodoro.status === 'paused'
+          ? 'Пауза'
+          : 'Готов';
 
   return (
     <div
@@ -234,7 +239,13 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
                       borderColor: `${focusColor}55`,
                       background: `${focusColor}18`,
                     }
-                  : undefined
+                  : isWaitingFocus
+                    ? {
+                        color: '#60a5fa',
+                        borderColor: 'rgba(96, 165, 250, 0.45)',
+                        background: 'rgba(96, 165, 250, 0.12)',
+                      }
+                    : undefined
             }
           >
             {statusLabel}

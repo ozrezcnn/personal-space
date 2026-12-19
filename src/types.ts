@@ -6,7 +6,12 @@ export type NodeType =
   | 'tracker'
   | 'streak'
   | 'board'
-  | 'pomodoro';
+  | 'pomodoro'
+  | 'deadline'
+  | 'activity'
+  | 'timer'
+  | 'reminder'
+  | 'counter';
 
 export interface BaseNode {
   id: string;
@@ -59,6 +64,7 @@ export interface NoteNode extends BaseNode {
   type: 'note';
   content: string;
   icon?: string;
+  isQuickNote?: boolean;
   blocks?: NoteBlock[];
   coverImage?: string;
   images?: NoteImage[];
@@ -112,10 +118,14 @@ export interface StreakHistoryEntry {
   note?: string;
 }
 
+export type StreakThresholdMode = 'goal' | 'limit';
+
 export interface StreakNode extends BaseNode {
   type: 'streak';
   startedAt: number;
   goalDays?: number;
+  thresholdMode?: StreakThresholdMode;
+  showOnHomeWhenExceeded?: boolean;
   icon?: string;
   accentColor?: string;
   coverImage?: string;
@@ -171,6 +181,12 @@ export interface PomodoroSession {
   durationMs: number;
 }
 
+export interface FocusRule {
+  id: string;
+  processName?: string; // e.g. 'telegram.exe', 'chrome.exe' (optional = any app)
+  keyword?: string; // partial case-insensitive match in window title OR browser URL
+}
+
 export interface PomodoroNode extends BaseNode {
   type: 'pomodoro';
   icon?: string;
@@ -184,6 +200,112 @@ export interface PomodoroNode extends BaseNode {
   runStartedAt?: number;
   totalFocusMs: number;
   history: PomodoroSession[];
+  trackActiveApps?: boolean;
+  trackedApps?: string[];
+  trackedRules?: FocusRule[];
+  waitingForFocus?: boolean;
+  dailyBreakdown?: Record<string, Record<string, number>>; // YYYY-MM-DD -> { sourceLabel: ms }
+}
+
+export type DeadlineRepeat =
+  | 'none'
+  | 'weekly'
+  | 'monthly'
+  | 'yearly'
+  | 'custom_days';
+
+export interface DeadlineCompletionEntry {
+  id: string;
+  dueAt: number;
+  completedAt: number;
+  wasOverdue: boolean;
+  note?: string;
+}
+
+export interface DeadlineNode extends BaseNode {
+  type: 'deadline';
+  icon?: string;
+  accentColor?: string;
+  coverImage?: string;
+  dueAt: number;
+  repeat: DeadlineRepeat;
+  customDays?: number;
+  completedAt?: number; // set when repeat === 'none' and marked done
+  showOnHomeWhenDue?: boolean;
+  history: DeadlineCompletionEntry[];
+}
+
+export interface ActivityNode extends BaseNode {
+  type: 'activity';
+  icon?: string;
+  accentColor?: string;
+  coverImage?: string;
+  trackingEnabled: boolean;
+  trackedApps: string[];
+  trackedRules: FocusRule[];
+  totalMs: number;
+  dailyMs: Record<string, number>; // YYYY-MM-DD -> ms
+  dailyBreakdown?: Record<string, Record<string, number>>; // YYYY-MM-DD -> { sourceLabel: ms }
+  lastResetAt?: number;
+}
+
+export type TimerMode = 'stopwatch' | 'countdown';
+
+export type TimerSoundId = 'chime' | 'bell' | 'digital' | 'wood' | 'zen';
+
+export interface TimerNode extends BaseNode {
+  type: 'timer';
+  icon?: string;
+  accentColor?: string;
+  coverImage?: string;
+  mode: TimerMode;
+  targetMs: number;
+  status: 'idle' | 'running' | 'paused';
+  accumulatedMs: number;
+  runStartedAt?: number;
+  isAlarming?: boolean;
+  soundEnabled?: boolean;
+  soundId?: TimerSoundId;
+  soundVolume?: number;
+}
+
+export interface ReminderNode extends BaseNode {
+  type: 'reminder';
+  icon?: string;
+  accentColor?: string;
+  coverImage?: string;
+  intervalMinutes: number;
+  idleThresholdSeconds: number;
+  requireActivity: boolean;
+  enabled: boolean;
+  accumulatedActiveMs: number;
+  isAlarming?: boolean;
+  isPausedByIdle?: boolean;
+  completedCount: number;
+  soundEnabled?: boolean;
+  soundId?: TimerSoundId;
+  soundVolume?: number;
+}
+
+export interface CounterNode extends BaseNode {
+  type: 'counter';
+  icon?: string;
+  accentColor?: string;
+  coverImage?: string;
+  step: number;
+  unit: string;
+  dailyGoal?: number;
+  dailyCounts: Record<string, number>; // YYYY-MM-DD -> value
+  reminderEnabled?: boolean;
+  reminderIntervalMinutes?: number;
+  reminderIdleThresholdSeconds?: number;
+  reminderRequireActivity?: boolean;
+  reminderAccumulatedMs?: number;
+  reminderAlarming?: boolean;
+  reminderPausedByIdle?: boolean;
+  soundEnabled?: boolean;
+  soundId?: TimerSoundId;
+  soundVolume?: number;
 }
 
 export type SpaceNode =
@@ -194,7 +316,12 @@ export type SpaceNode =
   | TrackerNode
   | StreakNode
   | BoardNode
-  | PomodoroNode;
+  | PomodoroNode
+  | DeadlineNode
+  | ActivityNode
+  | TimerNode
+  | ReminderNode
+  | CounterNode;
 
 export interface CoverPreset {
   id: string;

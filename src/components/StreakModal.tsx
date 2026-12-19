@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Image as ImageIcon,
   RotateCcw,
   Save,
@@ -23,12 +24,22 @@ interface StreakModalProps {
     patch: Partial<
       Pick<
         StreakNode,
-        'title' | 'startedAt' | 'goalDays' | 'icon' | 'accentColor' | 'coverImage' | 'history'
+        | 'title'
+        | 'startedAt'
+        | 'goalDays'
+        | 'thresholdMode'
+        | 'showOnHomeWhenExceeded'
+        | 'icon'
+        | 'accentColor'
+        | 'coverImage'
+        | 'history'
       >
     >
   ) => void;
   onEditCover: (streak: StreakNode) => void;
 }
+
+const DANGER_RED = '#f87171';
 
 const ACCENTS = ['#34d399', '#60a5fa', '#fbbf24', '#a78bfa', '#f472b6'];
 const ICONS = ['🛡️', '🚫', '🍷', '🚬', '🍬', '📱', '💪', '✨'];
@@ -56,6 +67,13 @@ export const StreakModal: React.FC<StreakModalProps> = ({
   }, []);
 
   const color = streak.accentColor || 'var(--accent)';
+  const thresholdMode = streak.thresholdMode ?? 'goal';
+  const isLimitMode = thresholdMode === 'limit';
+  const elapsedMs = Math.max(0, now - streak.startedAt);
+  const elapsedDays = elapsedMs / (24 * 60 * 60 * 1000);
+  const isLimitExceeded =
+    isLimitMode && Boolean(streak.goalDays) && elapsedDays >= streak.goalDays!;
+  const displayColor = isLimitExceeded ? DANGER_RED : color;
 
   const handleTitleBlur = () => {
     const trimmed = title.trim();
@@ -154,10 +172,25 @@ export const StreakModal: React.FC<StreakModalProps> = ({
           </div>
         </div>
 
-        <div className="streak-modal-hero">
+        <div className={`streak-modal-hero ${isLimitExceeded ? 'is-limit-exceeded' : ''}`}>
           <div>
-            <div className="streak-caption">Прошло времени</div>
-            <div className="streak-modal-elapsed" style={{ color }}>
+            <div
+              className="streak-caption"
+              style={isLimitExceeded ? { color: DANGER_RED } : undefined}
+            >
+              {isLimitExceeded ? (
+                <>
+                  <AlertCircle
+                    size={11}
+                    style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }}
+                  />
+                  Превышен лимит ({streak.goalDays} дн)
+                </>
+              ) : (
+                'Прошло времени'
+              )}
+            </div>
+            <div className="streak-modal-elapsed" style={{ color: displayColor }}>
               {formatElapsedCompound(streak.startedAt, now)}
             </div>
           </div>
@@ -194,6 +227,44 @@ export const StreakModal: React.FC<StreakModalProps> = ({
         </div>
 
         <div className="tracker-modal-add-box">
+          <div className="field-label">
+            <span>Режим порога</span>
+            <div className="tracker-mode-pills">
+              <button
+                type="button"
+                className={`tracker-pill-btn ${!isLimitMode ? 'active' : ''}`}
+                onClick={() => onUpdate(streak.id, { thresholdMode: 'goal' })}
+              >
+                Цель (хорошо)
+              </button>
+              <button
+                type="button"
+                className={`tracker-pill-btn ${isLimitMode ? 'active' : ''}`}
+                onClick={() =>
+                  onUpdate(streak.id, {
+                    thresholdMode: 'limit',
+                    showOnHomeWhenExceeded: streak.showOnHomeWhenExceeded ?? true,
+                  })
+                }
+              >
+                Лимит (плохо после N дн.)
+              </button>
+            </div>
+          </div>
+
+          {isLimitMode && (
+            <label className="streak-checkbox-row">
+              <input
+                type="checkbox"
+                checked={streak.showOnHomeWhenExceeded !== false}
+                onChange={(e) =>
+                  onUpdate(streak.id, { showOnHomeWhenExceeded: e.target.checked })
+                }
+              />
+              <span>Выводить на главный экран при превышении лимита</span>
+            </label>
+          )}
+
           <form onSubmit={handleSaveStart} className="streak-start-row">
             <label className="field-label" style={{ flex: 1 }}>
               <span>Дата и время старта</span>
@@ -204,8 +275,8 @@ export const StreakModal: React.FC<StreakModalProps> = ({
                 onChange={(e) => setStartInput(e.target.value)}
               />
             </label>
-            <label className="field-label" style={{ width: '96px' }}>
-              <span>Цель (дн)</span>
+            <label className="field-label" style={{ width: '104px' }}>
+              <span>{isLimitMode ? 'Лимит (дн)' : 'Цель (дн)'}</span>
               <input
                 type="number"
                 min={1}
@@ -213,7 +284,7 @@ export const StreakModal: React.FC<StreakModalProps> = ({
                 value={goalInput}
                 onChange={(e) => setGoalInput(e.target.value)}
                 onBlur={handleGoalBlur}
-                placeholder="30"
+                placeholder={isLimitMode ? '4' : '30'}
               />
             </label>
             <button

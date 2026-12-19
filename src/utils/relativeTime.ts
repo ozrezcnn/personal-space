@@ -217,3 +217,17 @@ export function formatDayKeyLabel(dateKey: string, now = Date.now()): string {
   if (diffDays === 1) return `Вчера, ${shortDate}`;
   return shortDate;
 }
+
+/**
+ * Formats a `YYYY-MM` key into a readable Russian month label ("Декабрь 2026").
+ */
+export function formatMonthKeyLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  if (!y || !m) return monthKey;
+  const target = new Date(y, m - 1, 1);
+  const label = target.toLocaleDateString('ru-RU', {
+    month: 'long',
+    year: 'numeric',
+  });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}

@@ -2,16 +2,31 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Upload, X, Ban } from 'lucide-react';
 import { COVER_PRESETS } from '../data/initialData';
 import type {
+  ActivityNode,
   BoardNode,
+  CounterNode,
+  DeadlineNode,
   NoteNode,
   PomodoroNode,
+  ReminderNode,
   StreakNode,
+  TimerNode,
   TrackerNode,
 } from '../types';
 import { storeEncryptedImage, useResolvedImage } from '../utils/blobStore';
 
 interface NoteBgModalProps {
-  note: NoteNode | TrackerNode | StreakNode | BoardNode | PomodoroNode;
+  note:
+    | NoteNode
+    | TrackerNode
+    | StreakNode
+    | BoardNode
+    | PomodoroNode
+    | DeadlineNode
+    | ActivityNode
+    | TimerNode
+    | ReminderNode
+    | CounterNode;
   onClose: () => void;
   onSave: (coverImage?: string) => void;
 }
@@ -132,7 +147,17 @@ export const NoteBgModal: React.FC<NoteBgModalProps> = ({
                       ? `Колонок: ${note.columns?.length ?? 0} · Задач: ${note.cards?.length ?? 0}`
                       : note.type === 'pomodoro'
                         ? `Таймер ${note.focusMinutes} / ${note.breakMinutes} мин`
-                        : 'Счётчик времени без срывов'}
+                        : note.type === 'deadline'
+                          ? 'Обратный отсчёт до события'
+                          : note.type === 'timer'
+                            ? note.mode === 'countdown'
+                              ? 'Таймер обратного отсчёта'
+                              : 'Секундомер'
+                            : note.type === 'reminder'
+                              ? `Напоминание каждые ${note.intervalMinutes} мин`
+                              : note.type === 'counter'
+                                ? `Дневной счётчик (+${note.step}${note.unit ? ` ${note.unit}` : ''})`
+                                : 'Счётчик времени без срывов'}
               </span>
             </div>
           </div>

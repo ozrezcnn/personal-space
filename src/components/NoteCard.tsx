@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, Home, Image as ImageIcon, Pin, Trash2 } from 'lucide-react';
+import { FileText, Home, Image as ImageIcon, Pin, Trash2, Zap } from 'lucide-react';
 import type { NoteNode } from '../types';
 import { useResolvedImage } from '../utils/blobStore';
 
@@ -43,9 +43,9 @@ export const NoteCard: React.FC<NoteCardProps> = ({
 
   return (
     <div
-      className={`note-card ${hasBg ? 'has-bg' : ''} ${
-        isDragging ? 'is-dragging' : ''
-      } ${isDragOver ? 'is-drag-over' : ''}`}
+      className={`note-card ${note.isQuickNote ? 'is-quick-note' : ''} ${
+        hasBg ? 'has-bg' : ''
+      } ${isDragging ? 'is-dragging' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
       onClick={() => onOpen(note.id)}
       role="button"
       tabIndex={0}
@@ -69,6 +69,12 @@ export const NoteCard: React.FC<NoteCardProps> = ({
       )}
 
       <div className="note-card-inner">
+        {note.isQuickNote && (
+          <div className="quick-note-badge">
+            <Zap size={11} />
+            <span>Быстрая заметка</span>
+          </div>
+        )}
         {pathLabel && <div className="note-card-category">{pathLabel}</div>}
         <div className="note-card-header">
           <div className="note-card-icon">

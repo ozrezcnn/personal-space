@@ -144,11 +144,13 @@ export const loadStoredVault = async (): Promise<EncryptedVault | null> => {
 export const saveStoredVault = async (vault: EncryptedVault): Promise<void> => {
   const serialized = JSON.stringify(vault);
   if (isTauriEnv()) {
+    await invoke('save_vault', { data: serialized });
     try {
-      await invoke('save_vault', { data: serialized });
+      localStorage.removeItem(VAULT_STORAGE_KEY);
     } catch {
-      // Fallback below
+      // Ignore
     }
+    return;
   }
   localStorage.setItem(VAULT_STORAGE_KEY, serialized);
 };

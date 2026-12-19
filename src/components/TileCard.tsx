@@ -1,13 +1,27 @@
 import React from 'react';
-import { Folder, Home, Pencil, Pin, Trash2 } from 'lucide-react';
+import { AlertCircle, Folder, Home, Pencil, Pin, Trash2 } from 'lucide-react';
 import type { TileNode } from '../types';
 import { useResolvedImage } from '../utils/blobStore';
+
+export interface TileRunningTimerInfo {
+  color: string;
+  mode: 'focus' | 'break';
+  title: string;
+  count: number;
+}
+
+export interface TileOverdueInfo {
+  count: number;
+  title: string;
+}
 
 interface TileCardProps {
   tile: TileNode;
   subTilesCount: number;
   notesCount: number;
   chartsCount: number;
+  runningTimer?: TileRunningTimerInfo;
+  overdueDeadlines?: TileOverdueInfo;
   pathLabel?: string;
   isDragging?: boolean;
   isDragOver?: boolean;
@@ -27,6 +41,8 @@ export const TileCard: React.FC<TileCardProps> = ({
   subTilesCount,
   notesCount,
   chartsCount,
+  runningTimer,
+  overdueDeadlines,
   pathLabel,
   isDragging,
   isDragOver,
@@ -47,7 +63,7 @@ export const TileCard: React.FC<TileCardProps> = ({
     <div
       className={`tile-card ${isDragging ? 'is-dragging' : ''} ${
         isDragOver ? 'is-drag-over' : ''
-      }`}
+      } ${overdueDeadlines ? 'has-overdue' : ''}`}
       onClick={() => onOpen(tile.id)}
       role="button"
       tabIndex={0}
@@ -70,6 +86,47 @@ export const TileCard: React.FC<TileCardProps> = ({
         {tile.pinned && (
           <div className="pin-badge" title="Закреплено">
             <Pin size={12} />
+          </div>
+        )}
+
+        {runningTimer && (
+          <div
+            className="tile-running-badge"
+            style={{
+              borderColor: `${runningTimer.color}66`,
+              color: runningTimer.color,
+            }}
+            title={
+              runningTimer.count > 1
+                ? `Запущено таймеров: ${runningTimer.count}`
+                : `${runningTimer.mode === 'break' ? 'Перерыв' : 'В работе'}: ${runningTimer.title}`
+            }
+          >
+            <span
+              className="tile-running-dot"
+              style={{ backgroundColor: runningTimer.color }}
+            />
+            <span>
+              {runningTimer.mode === 'break' ? 'Перерыв' : 'В работе'}
+              {runningTimer.count > 1 ? ` · ${runningTimer.count}` : ''}
+            </span>
+          </div>
+        )}
+
+        {overdueDeadlines && (
+          <div
+            className="tile-overdue-badge"
+            title={
+              overdueDeadlines.count > 1
+                ? `Просрочено дедлайнов: ${overdueDeadlines.count}`
+                : `Просрочено: ${overdueDeadlines.title}`
+            }
+          >
+            <AlertCircle size={12} />
+            <span>
+              Просрочено
+              {overdueDeadlines.count > 1 ? ` · ${overdueDeadlines.count}` : ''}
+            </span>
           </div>
         )}
 

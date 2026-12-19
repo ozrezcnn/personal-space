@@ -1,33 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { ActivityPatch } from './ActivityCard';
+import type { CounterPatch } from './CounterCard';
 import {
-  Check,
-  ChevronUp,
-  Coffee,
-  ExternalLink,
-  LocateFixed,
-  Pause,
-  Play,
-  Timer,
-  X,
-} from 'lucide-react';
-import type { PomodoroNode } from '../types';
-import {
-  checkPomodoroTickCompletion,
-  createEndBreakPatch,
-  createFinishFocusPatch,
-  createPausePatch,
-  createStartBreakPatch,
-  createStartPatch,
-  getPomodoroMetrics,
-  type PomodoroPatch,
-} from '../utils/pomodoroActions';
-import {
-  formatTimerClock,
-  formatTotalWorkCompact,
-  toLocalDateKey,
-} from '../utils/relativeTime';
+  IslandContent,
+  type AppLimitAlertInfo,
+  type IslandItem,
+  type QuickTimerState,
+} from './IslandContent';
+import type { PomodoroPatch } from '../utils/pomodoroActions';
+import type { TimerPatch } from '../utils/timerActions';
+import type { ReminderPatch } from '../utils/reminderActions';
 
-const BREAK_ORANGE = '#fb923c';
 const ISLAND_POS_KEY = 'personal-space-island-pos-v1';
 const EDGE_DOCK_THRESHOLD = 28;
 const EDGE_MARGIN = 10;
@@ -86,10 +69,18 @@ const clampPos = (
 };
 
 interface DynamicIslandProps {
-  items: PomodoroNode[];
+  items: IslandItem[];
   getPathLabel: (parentId: string | null) => string | undefined;
   onUpdatePomodoro: (id: string, patch: PomodoroPatch) => void;
-  onOpenPomodoro: (id: string) => void;
+  onUpdateActivity: (id: string, patch: ActivityPatch) => void;
+  onUpdateTimer: (id: string, patch: TimerPatch) => void;
+  onUpdateReminder: (id: string, patch: ReminderPatch) => void;
+  onUpdateCounter: (id: string, patch: CounterPatch) => void;
+  appLimitAlert?: AppLimitAlertInfo | null;
+  onDismissAppLimitAlert?: () => void;
+  quickTimer?: QuickTimerState | null;
+  onChangeQuickTimer?: (next: QuickTimerState | null) => void;
+  onOpenItem: (id: string) => void;
   onUnpinFromIsland: (id: string) => void;
 }
 
@@ -97,36 +88,24 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
   items,
   getPathLabel,
   onUpdatePomodoro,
-  onOpenPomodoro,
+  onUpdateActivity,
+  onUpdateTimer,
+  onUpdateReminder,
+  onUpdateCounter,
+  appLimitAlert,
+  onDismissAppLimitAlert,
+  quickTimer,
+  onChangeQuickTimer,
+  onOpenItem,
   onUnpinFromIsland,
 }) => {
   const [expanded, setExpanded] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiFocusTick, setAiFocusTick] = useState(0);
   const [pos, setPos] = useState<IslandPos | null>(() => loadSavedPos());
   const [isDragging, setIsDragging] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  const focusNotifiedIdsRef = useRef<Set<string>>(new Set());
   const containerRef = useRef<HTMLDivElement>(null);
   const suppressClickRef = useRef(false);
-
-  const hasAnyRunning = items.some((item) => item.status === 'running');
-
-  useEffect(() => {
-    if (!hasAnyRunning) return;
-    const id = window.setInterval(() => {
-      const t = Date.now();
-      setNow(t);
-      for (const item of items) {
-        checkPomodoroTickCompletion(
-          item,
-          t,
-          focusNotifiedIdsRef.current,
-          onUpdatePomodoro
-        );
-      }
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [hasAnyRunning, items, onUpdatePomodoro]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -136,6 +115,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
         !containerRef.current.contains(e.target as Node)
       ) {
         setExpanded(false);
+        setAiOpen(false);
       }
     };
     window.addEventListener('mousedown', onMouseDown);
@@ -156,50 +136,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  if (items.length === 0) return null;
-
-  const active =
-    items.find((i) => i.id === selectedId) ||
-    items.find((i) => i.status === 'running') ||
-    items[0];
-
-  const {
-    isRunning,
-    isBreak,
-    focusTargetMs,
-    breakTargetMs,
-    currentElapsedMs,
-    remainingBreakMs,
-    liveTotalFocusMs,
-  } = getPomodoroMetrics(active, now);
-
-  const todayKey = toLocalDateKey(now);
-  const todayCompletedFocusMs = active.history
-    .filter((s) => s.kind === 'focus' && toLocalDateKey(s.endedAt) === todayKey)
-    .reduce((sum, s) => sum + s.durationMs, 0);
-  const liveTodayFocusMs =
-    todayCompletedFocusMs + (!isBreak ? currentElapsedMs : 0);
-
-  const focusColor = active.accentColor || '#34d399';
-  const activeColor = isBreak ? BREAK_ORANGE : focusColor;
-  const progressPct = isBreak
-    ? Math.min(100, Math.round((remainingBreakMs / breakTargetMs) * 100))
-    : Math.min(100, Math.round((currentElapsedMs / focusTargetMs) * 100));
-
-  const pathLabel = getPathLabel(active.parentId);
-  const clockStr = isBreak
-    ? formatTimerClock(remainingBreakMs)
-    : formatTimerClock(currentElapsedMs);
-
-  const statusLabel = isBreak
-    ? isRunning
-      ? 'Перерыв'
-      : 'Пауза (отдых)'
-    : isRunning
-      ? 'В работе'
-      : active.status === 'paused'
-        ? 'Пауза'
-        : 'Готов';
+  if (items.length === 0 && !appLimitAlert && !quickTimer) return null;
 
   const isVertical = Boolean(
     pos && (pos.dock === 'left' || pos.dock === 'right')
@@ -213,7 +150,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
-    if (target.closest('button')) return;
+    if (target.closest('button, input, textarea, .island-ai-chat-feed')) return;
 
     const el = containerRef.current;
     if (!el) return;
@@ -239,7 +176,6 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
       const currentRect = el.getBoundingClientRect();
       const vw = window.innerWidth;
 
-      // Hysteresis so shrinking from horizontal -> vertical never flip-flops at the edge
       if (currentDock === 'left') {
         if (moveEvent.clientX > 110) {
           currentDock = undefined;
@@ -311,7 +247,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
   const wrapStyle: React.CSSProperties | undefined = pos
     ? (() => {
         const clampedY = expanded
-          ? Math.min(pos.y, Math.max(EDGE_MARGIN, window.innerHeight - 250))
+          ? Math.min(pos.y, Math.max(EDGE_MARGIN, window.innerHeight - 380))
           : pos.y;
 
         if (pos.dock === 'right') {
@@ -330,7 +266,7 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
           };
         }
         const clampedX = expanded
-          ? Math.min(pos.x, Math.max(EDGE_MARGIN, window.innerWidth - 366))
+          ? Math.min(pos.x, Math.max(EDGE_MARGIN, window.innerWidth - 386))
           : pos.x;
         return {
           left: `${clampedX}px`,
@@ -348,309 +284,40 @@ export const DynamicIsland: React.FC<DynamicIslandProps> = ({
         isDragging ? 'is-dragging' : ''
       }`}
     >
-      {!expanded ? (
-        <div
-          className={`dynamic-island-pill ${isRunning ? 'is-running' : ''} ${
-            isBreak ? 'is-break' : ''
-          } ${isVertical ? 'is-vertical' : ''}`}
-          onPointerDown={handlePointerDown}
-          onClick={() => {
-            if (suppressClickRef.current) return;
-            setExpanded(true);
-          }}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              setExpanded(true);
-            }
-          }}
-          title="Перетащите или нажмите, чтобы раскрыть Dynamic Island"
-        >
-          <span
-            className={`island-live-dot ${isRunning ? 'pulsing' : ''}`}
-            style={{ backgroundColor: activeColor }}
-          />
-
-          <span className="island-emoji">
-            {active.icon || <Timer size={14} />}
-          </span>
-
-          {!isVertical && (
-            <span className="island-pill-title">{active.title}</span>
-          )}
-
-          <span
-            className="island-pill-clock"
-            style={{ color: isBreak ? BREAK_ORANGE : focusColor }}
-          >
-            {clockStr}
-          </span>
-
-          {items.length > 1 && (
-            <span className="island-more-badge">+{items.length - 1}</span>
-          )}
-
-          <button
-            type="button"
-            className="island-pill-action"
-            onClick={(e) => {
-              e.stopPropagation();
-              const ts = Date.now();
-              setNow(ts);
-              if (isRunning) {
-                onUpdatePomodoro(active.id, createPausePatch(active, ts));
-              } else {
-                onUpdatePomodoro(active.id, createStartPatch(ts));
-              }
-            }}
-            title={isRunning ? 'Пауза' : 'Начать'}
-          >
-            {isRunning ? <Pause size={12} /> : <Play size={12} />}
-          </button>
-        </div>
-      ) : (
-        <div className={`dynamic-island-card ${isBreak ? 'is-break' : ''}`}>
-          {items.length > 1 && (
-            <div className="island-switcher">
-              {items.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`island-switch-btn ${
-                    item.id === active.id ? 'active' : ''
-                  }`}
-                  onClick={() => setSelectedId(item.id)}
-                >
-                  <span>{item.icon || '🍅'}</span>
-                  <span>{item.title}</span>
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div
-            className="island-card-header island-drag-handle"
-            onPointerDown={handlePointerDown}
-            title="Перетащить Dynamic Island"
-          >
-            <div className="island-card-title-wrap">
-              <span className="island-card-emoji">
-                {active.icon || <Timer size={16} />}
-              </span>
-              <div className="island-card-titles">
-                {pathLabel && (
-                  <span className="island-card-path">{pathLabel}</span>
-                )}
-                <strong className="island-card-title">{active.title}</strong>
-              </div>
-            </div>
-
-            <div className="island-card-top-btns">
-              {pos && (
-                <button
-                  type="button"
-                  className="island-icon-btn"
-                  onClick={handleResetPosition}
-                  title="Сбросить позицию по центру"
-                >
-                  <LocateFixed size={13} />
-                </button>
-              )}
-              <button
-                type="button"
-                className="island-icon-btn"
-                onClick={() => {
-                  onOpenPomodoro(active.id);
-                  setExpanded(false);
-                }}
-                title="Открыть статистику и настройки"
-              >
-                <ExternalLink size={13} />
-              </button>
-              <button
-                type="button"
-                className="island-icon-btn danger"
-                onClick={() => onUnpinFromIsland(active.id)}
-                title="Убрать из Dynamic Island"
-              >
-                <X size={13} />
-              </button>
-              <button
-                type="button"
-                className="island-icon-btn"
-                onClick={() => setExpanded(false)}
-                title="Свернуть"
-              >
-                <ChevronUp size={14} />
-              </button>
-            </div>
-          </div>
-
-          <div className="island-card-metrics">
-            <div className="island-card-clock-wrap">
-              <span
-                className="island-card-clock"
-                style={{ color: isBreak ? BREAK_ORANGE : focusColor }}
-              >
-                {clockStr}
-              </span>
-              <span
-                className="island-status-tag"
-                style={{
-                  color: activeColor,
-                  borderColor: `${activeColor}44`,
-                  background: `${activeColor}18`,
-                }}
-              >
-                {statusLabel}
-              </span>
-            </div>
-
-            <div className="island-totals">
-              <span>
-                Сегодня:{' '}
-                <strong>{formatTotalWorkCompact(liveTodayFocusMs)}</strong>
-              </span>
-              <span>
-                Всего:{' '}
-                <strong>{formatTotalWorkCompact(liveTotalFocusMs)}</strong>
-              </span>
-            </div>
-          </div>
-
-          <div className="island-progress-bar">
-            <div
-              className="island-progress-fill"
-              style={{
-                width: `${progressPct}%`,
-                backgroundColor: activeColor,
-              }}
-            />
-          </div>
-
-          <div className="island-controls">
-            {isBreak ? (
-              <>
-                {isRunning ? (
-                  <button
-                    type="button"
-                    className="island-ctrl-btn"
-                    onClick={() => {
-                      const ts = Date.now();
-                      setNow(ts);
-                      onUpdatePomodoro(active.id, createPausePatch(active, ts));
-                    }}
-                  >
-                    <Pause size={13} />
-                    <span>Пауза</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="island-ctrl-btn"
-                    style={{
-                      color: BREAK_ORANGE,
-                      borderColor: 'rgba(251, 146, 60, 0.45)',
-                    }}
-                    onClick={() => {
-                      const ts = Date.now();
-                      setNow(ts);
-                      onUpdatePomodoro(active.id, createStartPatch(ts));
-                    }}
-                  >
-                    <Play size={13} />
-                    <span>Продолжить</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="island-ctrl-btn"
-                  onClick={() => {
-                    const ts = Date.now();
-                    setNow(ts);
-                    onUpdatePomodoro(active.id, createEndBreakPatch());
-                  }}
-                >
-                  <Check size={13} />
-                  <span>К работе</span>
-                </button>
-              </>
-            ) : (
-              <>
-                {isRunning ? (
-                  <button
-                    type="button"
-                    className="island-ctrl-btn"
-                    onClick={() => {
-                      const ts = Date.now();
-                      setNow(ts);
-                      onUpdatePomodoro(active.id, createPausePatch(active, ts));
-                    }}
-                  >
-                    <Pause size={13} />
-                    <span>Пауза</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="island-ctrl-btn"
-                    style={{
-                      color: focusColor,
-                      borderColor: `${focusColor}55`,
-                    }}
-                    onClick={() => {
-                      const ts = Date.now();
-                      setNow(ts);
-                      onUpdatePomodoro(active.id, createStartPatch(ts));
-                    }}
-                  >
-                    <Play size={13} />
-                    <span>
-                      {active.status === 'paused' ? 'Далее' : 'Начать'}
-                    </span>
-                  </button>
-                )}
-
-                {(isRunning || active.status === 'paused') && (
-                  <button
-                    type="button"
-                    className="island-ctrl-btn"
-                    onClick={() => {
-                      const ts = Date.now();
-                      setNow(ts);
-                      onUpdatePomodoro(
-                        active.id,
-                        createFinishFocusPatch(active, ts)
-                      );
-                    }}
-                  >
-                    <Check size={13} />
-                    <span>Завершить</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="island-ctrl-btn break-btn"
-                  onClick={() => {
-                    const ts = Date.now();
-                    setNow(ts);
-                    onUpdatePomodoro(
-                      active.id,
-                      createStartBreakPatch(active, ts)
-                    );
-                  }}
-                >
-                  <Coffee size={13} />
-                  <span>Отдых</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      <IslandContent
+        items={items}
+        expanded={expanded}
+        isVertical={isVertical}
+        suppressClickRef={suppressClickRef}
+        hasSavedPos={Boolean(pos)}
+        getPathLabel={(item) => getPathLabel(item.parentId)}
+        onExpand={() => setExpanded(true)}
+        onCollapse={() => {
+          setExpanded(false);
+          setAiOpen(false);
+        }}
+        onPointerDown={handlePointerDown}
+        onResetPosition={handleResetPosition}
+        onUpdatePomodoro={onUpdatePomodoro}
+        onUpdateActivity={onUpdateActivity}
+        onUpdateTimer={onUpdateTimer}
+        onUpdateReminder={onUpdateReminder}
+        onUpdateCounter={onUpdateCounter}
+        appLimitAlert={appLimitAlert}
+        onDismissAppLimitAlert={onDismissAppLimitAlert}
+        quickTimer={quickTimer}
+        onChangeQuickTimer={onChangeQuickTimer}
+        aiOpen={aiOpen}
+        onOpenAi={() => {
+          setAiOpen(true);
+          setExpanded(true);
+          setAiFocusTick((t) => t + 1);
+        }}
+        onCloseAi={() => setAiOpen(false)}
+        aiFocusTick={aiFocusTick}
+        onOpenItem={onOpenItem}
+        onUnpinFromIsland={onUnpinFromIsland}
+      />
     </div>
   );
 };

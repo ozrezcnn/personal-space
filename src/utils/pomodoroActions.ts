@@ -10,6 +10,7 @@ export type PomodoroPatch = Partial<
     | 'runStartedAt'
     | 'totalFocusMs'
     | 'history'
+    | 'waitingForFocus'
   >
 >;
 
@@ -115,20 +116,24 @@ export function checkPomodoroTickCompletion(
 }
 
 export function createStartPatch(ts: number): PomodoroPatch {
-  return { status: 'running', runStartedAt: ts };
+  return { status: 'running', runStartedAt: ts, waitingForFocus: false };
 }
 
 export function createPausePatch(
   pomodoro: PomodoroNode,
-  ts: number
+  ts: number,
+  waitingForFocus = false
 ): PomodoroPatch {
   const elapsed =
     pomodoro.accumulatedMs +
-    (pomodoro.runStartedAt ? Math.max(0, ts - pomodoro.runStartedAt) : 0);
+    (pomodoro.status === 'running' && pomodoro.runStartedAt
+      ? Math.max(0, ts - pomodoro.runStartedAt)
+      : 0);
   return {
     status: 'paused',
     accumulatedMs: elapsed,
     runStartedAt: undefined,
+    waitingForFocus,
   };
 }
 
@@ -141,6 +146,7 @@ export function createFinishFocusPatch(
     status: 'idle',
     accumulatedMs: 0,
     runStartedAt: undefined,
+    waitingForFocus: false,
     ...buildCommitFocusPatch(pomodoro, ts),
   };
 }
@@ -154,6 +160,7 @@ export function createStartBreakPatch(
     status: 'running',
     accumulatedMs: 0,
     runStartedAt: ts,
+    waitingForFocus: false,
     ...buildCommitFocusPatch(pomodoro, ts),
   };
 }
@@ -164,5 +171,6 @@ export function createEndBreakPatch(): PomodoroPatch {
     status: 'idle',
     accumulatedMs: 0,
     runStartedAt: undefined,
+    waitingForFocus: false,
   };
 }

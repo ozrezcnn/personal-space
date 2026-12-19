@@ -336,7 +336,54 @@ export const collectReferencedBlobIds = (
       });
     } else if (node.type === 'pomodoro') {
       if (isBlobRef(node.coverImage)) ids.add(getBlobId(node.coverImage));
+    } else if (node.type === 'deadline') {
+      if (isBlobRef(node.coverImage)) ids.add(getBlobId(node.coverImage));
+    } else if (node.type === 'activity') {
+      if (isBlobRef(node.coverImage)) ids.add(getBlobId(node.coverImage));
+    } else if (node.type === 'timer') {
+      if (isBlobRef(node.coverImage)) ids.add(getBlobId(node.coverImage));
+    } else if (node.type === 'reminder') {
+      if (isBlobRef(node.coverImage)) ids.add(getBlobId(node.coverImage));
+    } else if (node.type === 'counter') {
+      if (isBlobRef(node.coverImage)) ids.add(getBlobId(node.coverImage));
     }
   }
   return Array.from(ids);
+};
+
+export const pruneUnusedBlobs = async (
+  nodes: Record<string, SpaceNode>
+): Promise<number> => {
+  const keepIds = collectReferencedBlobIds(nodes);
+  if (isTauriEnv()) {
+    try {
+      return await invoke<number>('prune_blobs', { keepIds });
+    } catch {
+      return 0;
+    }
+  }
+  try {
+    const keepSet = new Set(keepIds);
+    const db = await openIdb();
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAllKeys();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+    const toDelete = keys.filter(
+      (k): k is string => typeof k === 'string' && !keepSet.has(k)
+    );
+    if (toDelete.length === 0) return 0;
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      toDelete.forEach((k) => store.delete(k));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    return toDelete.length;
+  } catch {
+    return 0;
+  }
 };

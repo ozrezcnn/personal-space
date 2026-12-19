@@ -12,11 +12,42 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Personal Space",
         "width": 1160,
         "height": 780,
         "resizable": true,
         "fullscreen": false
+      },
+      {
+        "label": "island",
+        "title": "Dynamic Island",
+        "url": "index.html?window=island",
+        "width": 280,
+        "height": 46,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false,
+        "focus": false
+      },
+      {
+        "label": "quick-capture",
+        "title": "Быстрая заметка",
+        "url": "index.html?window=quick-capture",
+        "width": 540,
+        "height": 230,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false,
+        "center": true
       }
     ],
     "security": {

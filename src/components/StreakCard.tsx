@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Clock,
   Home,
   Image as ImageIcon,
@@ -25,6 +26,8 @@ interface StreakCardProps {
   onDelete: (id: string) => void;
 }
 
+const DANGER_RED = '#f87171';
+
 export const StreakCard: React.FC<StreakCardProps> = ({
   streak,
   pathLabel,
@@ -46,6 +49,10 @@ export const StreakCard: React.FC<StreakCardProps> = ({
   const color = streak.accentColor || 'var(--accent)';
   const elapsedMs = Math.max(0, now - streak.startedAt);
   const elapsedDays = elapsedMs / (24 * 60 * 60 * 1000);
+  const isLimitMode = streak.thresholdMode === 'limit';
+  const isLimitExceeded =
+    isLimitMode && Boolean(streak.goalDays) && elapsedDays >= streak.goalDays!;
+  const activeColor = isLimitExceeded ? DANGER_RED : color;
   const goalPct = streak.goalDays
     ? Math.min(100, Math.round((elapsedDays / streak.goalDays) * 100))
     : null;
@@ -58,7 +65,9 @@ export const StreakCard: React.FC<StreakCardProps> = ({
 
   return (
     <div
-      className={`tracker-card streak-card ${hasBg ? 'has-bg' : ''}`}
+      className={`tracker-card streak-card ${hasBg ? 'has-bg' : ''} ${
+        isLimitExceeded ? 'is-limit-exceeded' : ''
+      }`}
       onClick={() => onOpen(streak.id)}
       role="button"
       tabIndex={0}
@@ -85,7 +94,7 @@ export const StreakCard: React.FC<StreakCardProps> = ({
         {pathLabel && <div className="note-card-category">{pathLabel}</div>}
 
         <div className="note-card-header">
-          <div className="note-card-icon" style={{ color }}>
+          <div className="note-card-icon" style={{ color: activeColor }}>
             {streak.icon ? (
               <span className="note-card-emoji">{streak.icon}</span>
             ) : (
@@ -140,8 +149,23 @@ export const StreakCard: React.FC<StreakCardProps> = ({
         </div>
 
         <div className="streak-body">
-          <div className="streak-caption">Прошло времени</div>
-          <div className="streak-elapsed" style={{ color }}>
+          <div
+            className="streak-caption"
+            style={isLimitExceeded ? { color: DANGER_RED } : undefined}
+          >
+            {isLimitExceeded ? (
+              <>
+                <AlertCircle
+                  size={11}
+                  style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }}
+                />
+                Превышен лимит ({streak.goalDays} дн)
+              </>
+            ) : (
+              'Прошло времени'
+            )}
+          </div>
+          <div className="streak-elapsed" style={{ color: activeColor }}>
             {formatElapsedCompound(streak.startedAt, now)}
           </div>
         </div>
@@ -151,11 +175,18 @@ export const StreakCard: React.FC<StreakCardProps> = ({
             <div className="streak-goal-bar">
               <div
                 className="streak-goal-fill"
-                style={{ width: `${goalPct}%`, backgroundColor: color }}
+                style={{ width: `${goalPct}%`, backgroundColor: activeColor }}
               />
             </div>
-            <span className="streak-goal-label">
-              {Math.floor(elapsedDays)} / {streak.goalDays} дн · {goalPct}%
+            <span
+              className="streak-goal-label"
+              style={isLimitExceeded ? { color: DANGER_RED } : undefined}
+            >
+              {isLimitMode
+                ? `${Math.floor(elapsedDays)} / ${streak.goalDays} дн · ${
+                    isLimitExceeded ? 'превышено' : 'лимит'
+                  }`
+                : `${Math.floor(elapsedDays)} / ${streak.goalDays} дн · ${goalPct}%`}
             </span>
           </div>
         )}
