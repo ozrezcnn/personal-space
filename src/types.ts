@@ -17,6 +17,7 @@ export interface BaseNode {
   homeOrder?: number;
   pinned?: boolean;
   pinnedToHome?: boolean;
+  pinnedToIsland?: boolean;
   createdAt: number;
   updatedAt: number;
 }

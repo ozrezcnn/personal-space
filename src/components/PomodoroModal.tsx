@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Coffee,
   Image as ImageIcon,
+  PictureInPicture2,
   Play,
   RotateCcw,
   Timer,
@@ -50,6 +51,7 @@ interface PomodoroModalProps {
     >
   ) => void;
   onEditCover: (pomodoro: PomodoroNode) => void;
+  onTogglePinToIsland?: (id: string) => void;
 }
 
 const ACCENTS = ['#34d399', '#60a5fa', '#f87171', '#a78bfa', '#f472b6'];
@@ -65,6 +67,7 @@ export const PomodoroModal: React.FC<PomodoroModalProps> = ({
   onClose,
   onUpdate,
   onEditCover,
+  onTogglePinToIsland,
 }) => {
   const [title, setTitle] = useState(pomodoro.title);
   const [focusMin, setFocusMin] = useState(String(pomodoro.focusMinutes));
@@ -205,6 +208,23 @@ export const PomodoroModal: React.FC<PomodoroModalProps> = ({
             />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            {onTogglePinToIsland && (
+              <button
+                type="button"
+                className={`ghost-btn ${
+                  pomodoro.pinnedToIsland ? 'is-pinned' : ''
+                }`}
+                onClick={() => onTogglePinToIsland(pomodoro.id)}
+                title={
+                  pomodoro.pinnedToIsland
+                    ? 'Убрать из Dynamic Island'
+                    : 'Добавить в Dynamic Island'
+                }
+              >
+                <PictureInPicture2 size={15} />
+                <span>{pomodoro.pinnedToIsland ? 'В Island' : 'В Island'}</span>
+              </button>
+            )}
             <button
               type="button"
               className="ghost-btn"

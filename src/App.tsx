@@ -64,6 +64,7 @@ import { BoardEditor } from './components/BoardEditor';
 import { PomodoroCard } from './components/PomodoroCard';
 import { PomodoroModal } from './components/PomodoroModal';
 import { CreatePomodoroModal } from './components/CreatePomodoroModal';
+import { DynamicIsland } from './components/DynamicIsland';
 import { AddItemCard } from './components/AddItemCard';
 import { AlbumCard } from './components/AlbumCard';
 import { AlbumEditor } from './components/AlbumEditor';
@@ -363,6 +364,15 @@ export function App() {
       ? (nodes[activePomodoroId] as PomodoroNode)
       : null;
 
+  const islandPomodoros = useMemo(
+    () =>
+      Object.values(nodes).filter(
+        (n): n is PomodoroNode =>
+          n.type === 'pomodoro' && Boolean(n.pinnedToIsland)
+      ),
+    [nodes]
+  );
+
   const isEditingItem = Boolean(
     activeNote || activeChart || activeAlbum || activeBoard
   );
@@ -407,6 +417,21 @@ export function App() {
         [id]: {
           ...target,
           pinned: !target.pinned,
+        },
+      };
+    });
+  };
+
+  const handleTogglePinToIsland = (id: string) => {
+    setNodes((prev) => {
+      const target = prev[id];
+      if (!target) return prev;
+      return {
+        ...prev,
+        [id]: {
+          ...target,
+          pinnedToIsland: !target.pinnedToIsland,
+          updatedAt: Date.now(),
         },
       };
     });
@@ -1135,6 +1160,7 @@ export function App() {
           onEditCover={(p) => setNoteBgTarget(p)}
           onTogglePin={handleTogglePin}
           onTogglePinToHome={handleTogglePinToHome}
+          onTogglePinToIsland={handleTogglePinToIsland}
           onDelete={(id) => setConfirmDeleteNodeId(id)}
         />
       );
@@ -1182,6 +1208,13 @@ export function App() {
 
   return (
     <div className="app-shell">
+      <DynamicIsland
+        items={islandPomodoros}
+        getPathLabel={getPathLabel}
+        onUpdatePomodoro={handleUpdatePomodoro}
+        onOpenPomodoro={(id) => setActivePomodoroId(id)}
+        onUnpinFromIsland={handleTogglePinToIsland}
+      />
       <header className="topbar">
         <div className="topbar-left">
           {(currentTileId !== null || isEditingItem) && (
@@ -1683,6 +1716,7 @@ export function App() {
           onClose={() => setActivePomodoroId(null)}
           onUpdate={handleUpdatePomodoro}
           onEditCover={(p) => setNoteBgTarget(p)}
+          onTogglePinToIsland={handleTogglePinToIsland}
         />
       )}
 

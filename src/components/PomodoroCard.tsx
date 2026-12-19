@@ -5,17 +5,24 @@ import {
   Home,
   Image as ImageIcon,
   Pause,
+  PictureInPicture2,
   Pin,
   Play,
   Timer,
   Trash2,
 } from 'lucide-react';
-import type { PomodoroNode, PomodoroSession } from '../types';
+import type { PomodoroNode } from '../types';
 import { useResolvedImage } from '../utils/blobStore';
 import {
-  getPomodoroSoundSettings,
-  playPomodoroSound,
-} from '../utils/pomodoroSound';
+  checkPomodoroTickCompletion,
+  createEndBreakPatch,
+  createFinishFocusPatch,
+  createPausePatch,
+  createStartBreakPatch,
+  createStartPatch,
+  getPomodoroMetrics,
+  type PomodoroPatch,
+} from '../utils/pomodoroActions';
 import {
   formatTimerClock,
   formatTotalWorkCompact,
@@ -28,23 +35,11 @@ interface PomodoroCardProps {
   pomodoro: PomodoroNode;
   pathLabel?: string;
   onOpen: (id: string) => void;
-  onUpdate: (
-    id: string,
-    patch: Partial<
-      Pick<
-        PomodoroNode,
-        | 'mode'
-        | 'status'
-        | 'accumulatedMs'
-        | 'runStartedAt'
-        | 'totalFocusMs'
-        | 'history'
-      >
-    >
-  ) => void;
+  onUpdate: (id: string, patch: PomodoroPatch) => void;
   onEditCover: (pomodoro: PomodoroNode) => void;
   onTogglePin: (id: string) => void;
   onTogglePinToHome?: (id: string) => void;
+  onTogglePinToIsland?: (id: string) => void;
   onDelete: (id: string) => void;
 }
 
@@ -56,83 +51,43 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
   onEditCover,
   onTogglePin,
   onTogglePinToHome,
+  onTogglePinToIsland,
   onDelete,
 }) => {
   const [now, setNow] = useState(() => Date.now());
-  const focusNotifiedRef = useRef(false);
+  const focusNotifiedIdsRef = useRef<Set<string>>(new Set());
   const resolvedCover = useResolvedImage(pomodoro.coverImage);
   const hasBg = Boolean(resolvedCover);
 
-  const isRunning = pomodoro.status === 'running';
-  const isBreak = pomodoro.mode === 'break';
-  const focusTargetMs = Math.max(1, pomodoro.focusMinutes) * 60_000;
-  const breakTargetMs = Math.max(1, pomodoro.breakMinutes) * 60_000;
+  const {
+    isRunning,
+    isBreak,
+    focusTargetMs,
+    breakTargetMs,
+    currentElapsedMs,
+    remainingBreakMs,
+    liveTotalFocusMs,
+  } = getPomodoroMetrics(pomodoro, now);
 
   useEffect(() => {
     if (!isRunning) {
       if (pomodoro.status === 'idle') {
-        focusNotifiedRef.current = false;
+        focusNotifiedIdsRef.current.delete(pomodoro.id);
       }
       return;
     }
     const id = window.setInterval(() => {
       const t = Date.now();
       setNow(t);
-      if (pomodoro.runStartedAt) {
-        const elapsed =
-          pomodoro.accumulatedMs + Math.max(0, t - pomodoro.runStartedAt);
-        if (isBreak && elapsed >= breakTargetMs) {
-          playPomodoroSound();
-          const session: PomodoroSession = {
-            id: `pomo-${t.toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-            kind: 'break',
-            startedAt: t - elapsed,
-            endedAt: t,
-            durationMs: breakTargetMs,
-          };
-          onUpdate(pomodoro.id, {
-            mode: 'focus',
-            status: 'idle',
-            accumulatedMs: 0,
-            runStartedAt: undefined,
-            history: [session, ...pomodoro.history],
-          });
-        } else if (
-          !isBreak &&
-          !focusNotifiedRef.current &&
-          elapsed >= focusTargetMs
-        ) {
-          focusNotifiedRef.current = true;
-          const soundCfg = getPomodoroSoundSettings();
-          if (soundCfg.playOnFocusTarget) {
-            playPomodoroSound();
-          }
-        }
-      }
+      checkPomodoroTickCompletion(
+        pomodoro,
+        t,
+        focusNotifiedIdsRef.current,
+        onUpdate
+      );
     }, 500);
     return () => window.clearInterval(id);
-  }, [
-    breakTargetMs,
-    focusTargetMs,
-    isBreak,
-    isRunning,
-    onUpdate,
-    pomodoro.accumulatedMs,
-    pomodoro.history,
-    pomodoro.id,
-    pomodoro.runStartedAt,
-    pomodoro.status,
-  ]);
-
-  const liveRunMs =
-    isRunning && pomodoro.runStartedAt
-      ? Math.max(0, now - pomodoro.runStartedAt)
-      : 0;
-  const currentElapsedMs = pomodoro.accumulatedMs + liveRunMs;
-  const remainingBreakMs = Math.max(0, breakTargetMs - currentElapsedMs);
-
-  const liveTotalFocusMs =
-    pomodoro.totalFocusMs + (!isBreak ? currentElapsedMs : 0);
+  }, [isRunning, onUpdate, pomodoro]);
 
   const todayKey = toLocalDateKey(now);
   const todayCompletedFocusMs = pomodoro.history
@@ -147,90 +102,6 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
   const progressPct = isBreak
     ? Math.min(100, Math.round((remainingBreakMs / breakTargetMs) * 100))
     : Math.min(100, Math.round((currentElapsedMs / focusTargetMs) * 100));
-
-  const buildCommitFocusPatch = (ts: number) => {
-    const elapsed =
-      pomodoro.accumulatedMs +
-      (isRunning && pomodoro.runStartedAt
-        ? Math.max(0, ts - pomodoro.runStartedAt)
-        : 0);
-    if (pomodoro.mode !== 'focus' || elapsed < 1000) {
-      return {
-        totalFocusMs: pomodoro.totalFocusMs,
-        history: pomodoro.history,
-      };
-    }
-    const session: PomodoroSession = {
-      id: `pomo-${ts.toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      kind: 'focus',
-      startedAt: ts - elapsed,
-      endedAt: ts,
-      durationMs: elapsed,
-    };
-    return {
-      totalFocusMs: pomodoro.totalFocusMs + elapsed,
-      history: [session, ...pomodoro.history],
-    };
-  };
-
-  const handleStartOrResume = () => {
-    const ts = Date.now();
-    setNow(ts);
-    onUpdate(pomodoro.id, {
-      status: 'running',
-      runStartedAt: ts,
-    });
-  };
-
-  const handlePause = () => {
-    const ts = Date.now();
-    setNow(ts);
-    const elapsed =
-      pomodoro.accumulatedMs +
-      (pomodoro.runStartedAt ? Math.max(0, ts - pomodoro.runStartedAt) : 0);
-    onUpdate(pomodoro.id, {
-      status: 'paused',
-      accumulatedMs: elapsed,
-      runStartedAt: undefined,
-    });
-  };
-
-  const handleFinishFocus = () => {
-    const ts = Date.now();
-    setNow(ts);
-    const committed = buildCommitFocusPatch(ts);
-    onUpdate(pomodoro.id, {
-      mode: 'focus',
-      status: 'idle',
-      accumulatedMs: 0,
-      runStartedAt: undefined,
-      ...committed,
-    });
-  };
-
-  const handleStartBreak = () => {
-    const ts = Date.now();
-    setNow(ts);
-    const committed = buildCommitFocusPatch(ts);
-    onUpdate(pomodoro.id, {
-      mode: 'break',
-      status: 'running',
-      accumulatedMs: 0,
-      runStartedAt: ts,
-      ...committed,
-    });
-  };
-
-  const handleEndBreakToWork = () => {
-    const ts = Date.now();
-    setNow(ts);
-    onUpdate(pomodoro.id, {
-      mode: 'focus',
-      status: 'idle',
-      accumulatedMs: 0,
-      runStartedAt: undefined,
-    });
-  };
 
   const statusLabel = isBreak
     ? isRunning
@@ -286,6 +157,22 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
             className="note-card-actions"
             onClick={(e) => e.stopPropagation()}
           >
+            {onTogglePinToIsland && (
+              <button
+                type="button"
+                className={`note-action-btn ${
+                  pomodoro.pinnedToIsland ? 'pinned' : ''
+                }`}
+                title={
+                  pomodoro.pinnedToIsland
+                    ? 'Убрать из Dynamic Island'
+                    : 'Добавить в Dynamic Island'
+                }
+                onClick={() => onTogglePinToIsland(pomodoro.id)}
+              >
+                <PictureInPicture2 size={13} />
+              </button>
+            )}
             {pomodoro.parentId !== null && onTogglePinToHome && (
               <button
                 type="button"
@@ -355,10 +242,15 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
 
           <div className="pomo-totals-wrap">
             <span className="pomo-total-badge" title="Время работы за сегодня">
-              Сегодня: <strong>{formatTotalWorkCompact(liveTodayFocusMs)}</strong>
+              Сегодня:{' '}
+              <strong>{formatTotalWorkCompact(liveTodayFocusMs)}</strong>
             </span>
-            <span className="pomo-total-badge" title="Общее время работы за всё время">
-              Всего: <strong>{formatTotalWorkCompact(liveTotalFocusMs)}</strong>
+            <span
+              className="pomo-total-badge"
+              title="Общее время работы за всё время"
+            >
+              Всего:{' '}
+              <strong>{formatTotalWorkCompact(liveTotalFocusMs)}</strong>
             </span>
           </div>
         </div>
@@ -391,17 +283,18 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
           </div>
         </div>
 
-        <div
-          className="pomo-controls"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="pomo-controls" onClick={(e) => e.stopPropagation()}>
           {isBreak ? (
             <>
               {isRunning ? (
                 <button
                   type="button"
                   className="pomo-ctrl-btn"
-                  onClick={handlePause}
+                  onClick={() => {
+                    const ts = Date.now();
+                    setNow(ts);
+                    onUpdate(pomodoro.id, createPausePatch(pomodoro, ts));
+                  }}
                 >
                   <Pause size={13} />
                   <span>Пауза</span>
@@ -410,8 +303,15 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
                 <button
                   type="button"
                   className="pomo-ctrl-btn primary"
-                  style={{ color: BREAK_ORANGE, borderColor: 'rgba(251, 146, 60, 0.45)' }}
-                  onClick={handleStartOrResume}
+                  style={{
+                    color: BREAK_ORANGE,
+                    borderColor: 'rgba(251, 146, 60, 0.45)',
+                  }}
+                  onClick={() => {
+                    const ts = Date.now();
+                    setNow(ts);
+                    onUpdate(pomodoro.id, createStartPatch(ts));
+                  }}
                 >
                   <Play size={13} />
                   <span>Продолжить</span>
@@ -420,7 +320,11 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
               <button
                 type="button"
                 className="pomo-ctrl-btn"
-                onClick={handleEndBreakToWork}
+                onClick={() => {
+                  const ts = Date.now();
+                  setNow(ts);
+                  onUpdate(pomodoro.id, createEndBreakPatch());
+                }}
               >
                 <Check size={13} />
                 <span>К работе</span>
@@ -432,7 +336,11 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
                 <button
                   type="button"
                   className="pomo-ctrl-btn"
-                  onClick={handlePause}
+                  onClick={() => {
+                    const ts = Date.now();
+                    setNow(ts);
+                    onUpdate(pomodoro.id, createPausePatch(pomodoro, ts));
+                  }}
                 >
                   <Pause size={13} />
                   <span>Пауза</span>
@@ -442,10 +350,16 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
                   type="button"
                   className="pomo-ctrl-btn primary"
                   style={{ color: focusColor, borderColor: `${focusColor}55` }}
-                  onClick={handleStartOrResume}
+                  onClick={() => {
+                    const ts = Date.now();
+                    setNow(ts);
+                    onUpdate(pomodoro.id, createStartPatch(ts));
+                  }}
                 >
                   <Play size={13} />
-                  <span>{pomodoro.status === 'paused' ? 'Далее' : 'Начать'}</span>
+                  <span>
+                    {pomodoro.status === 'paused' ? 'Далее' : 'Начать'}
+                  </span>
                 </button>
               )}
 
@@ -453,7 +367,11 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
                 <button
                   type="button"
                   className="pomo-ctrl-btn"
-                  onClick={handleFinishFocus}
+                  onClick={() => {
+                    const ts = Date.now();
+                    setNow(ts);
+                    onUpdate(pomodoro.id, createFinishFocusPatch(pomodoro, ts));
+                  }}
                   title="Завершить работу и сохранить время"
                 >
                   <Check size={13} />
@@ -464,7 +382,11 @@ export const PomodoroCard: React.FC<PomodoroCardProps> = ({
               <button
                 type="button"
                 className="pomo-ctrl-btn break-btn"
-                onClick={handleStartBreak}
+                onClick={() => {
+                  const ts = Date.now();
+                  setNow(ts);
+                  onUpdate(pomodoro.id, createStartBreakPatch(pomodoro, ts));
+                }}
                 title="Сохранить работу и уйти на перерыв"
               >
                 <Coffee size={13} />
